@@ -53,11 +53,11 @@ edit("RadarAccessibilityService.kt",
                         routeStatus = when {
                             route.provisional''',
     '''                        val combinedRoute = if (badgeQuote != null && badgeRoute != null)
-                            DualFareMean.combinedRoute(badgeRoute, route, DualFareMean.fixedDemand(newer.demand)) else null
+                            runCatching { DualFareMean.combinedRoute(badgeRoute, route, DualFareMean.fixedDemand(newer.demand)) }.getOrNull() else null
                         val mixed = combinedRoute?.let { hybrid ->
                             RouteFareEstimator.calculateWithCommission(rate, hybrid, demand, yandex, park,
                                 loyalty, newer.verifiedHighDemandDiscount, pickupExtras(newer))
-                        } ?: quote
+                        } ?: badgeQuote ?: quote
                         estimate = mixed
                         routeStatus = when {
                             combinedRoute != null -> "Адаптивный анализатор цены"
@@ -158,17 +158,13 @@ internal object DualFareMean {
         }
     }
     // The surcharge is a demand signal, not a direct traffic measurement.
-    // Unknown or multiplier-only demand gets a neutral 70% Yandex weight.
-    fun yandexWeight(fixedSurcharge: Double?): Double = when {
-        fixedSurcharge == null || !fixedSurcharge.isFinite() || fixedSurcharge < 0 -> 0.7
-        fixedSurcharge >= 1500.0 -> 0.9
-        fixedSurcharge >= 1000.0 -> 0.8
-        fixedSurcharge >= 500.0 -> 0.6
-        else -> 0.5
-    }
+    // Use a neutral weight until independent traffic evidence is available.
+    fun yandexWeight(fixedSurcharge: Double?): Double = 0.5
     fun combinedRoute(yandex: OfflineRoute, road: OfflineRoute, fixedSurcharge: Double? = null): OfflineRoute {
         require(!yandex.provisional && !road.provisional && yandex.km.isFinite() && yandex.km > 0.0)
         require(yandex.minutes.isFinite() && yandex.minutes > 0 && road.minutes.isFinite() && road.minutes > 0)
+        require(road.km.isFinite() && road.km > 0.0)
+        require(kotlin.math.abs(road.km - yandex.km) <= maxOf(0.8, yandex.km * 0.30))
         val weight = yandexWeight(fixedSurcharge)
         return yandex.copy(minutes = yandex.minutes * weight + road.minutes * (1.0 - weight),
             source = "Адаптивный анализатор цены")
@@ -181,16 +177,16 @@ anchor = "fun main() {\n"
 assert s.count(anchor) == 1
 p.write_text(s.replace(anchor, anchor + '''    val hybrid = DualFareMean.combinedRoute(OfflineRoute(12.0, 80.0), OfflineRoute(15.0, 61.0), 0.0)
     check(hybrid.km == 12.0 && hybrid.minutes == 70.5)
-    check(DualFareMean.combinedRoute(OfflineRoute(3.0, 7.0), OfflineRoute(4.0, 5.0), 499.0).minutes == 6.0)
+    check(DualFareMean.combinedRoute(OfflineRoute(3.0, 7.0), OfflineRoute(3.5, 5.0), 499.0).minutes == 6.0)
     check(DualFareMean.yandexWeight(0.0) == 0.5)
     check(DualFareMean.yandexWeight(499.99) == 0.5)
-    check(DualFareMean.yandexWeight(500.0) == 0.6)
-    check(DualFareMean.yandexWeight(999.99) == 0.6)
-    check(DualFareMean.yandexWeight(1000.0) == 0.8)
-    check(DualFareMean.yandexWeight(1499.99) == 0.8)
-    check(DualFareMean.yandexWeight(1500.0) == 0.9)
-    check(DualFareMean.yandexWeight(null) == 0.7)
-    check(kotlin.math.abs(DualFareMean.combinedRoute(OfflineRoute(12.0, 30.0), OfflineRoute(14.0, 20.0), 1500.0).minutes - 29.0) < 1e-8)
+    check(DualFareMean.yandexWeight(500.0) == 0.5)
+    check(DualFareMean.yandexWeight(999.99) == 0.5)
+    check(DualFareMean.yandexWeight(1000.0) == 0.5)
+    check(DualFareMean.yandexWeight(1499.99) == 0.5)
+    check(DualFareMean.yandexWeight(1500.0) == 0.5)
+    check(DualFareMean.yandexWeight(null) == 0.5)
+    check(kotlin.math.abs(DualFareMean.combinedRoute(OfflineRoute(12.0, 30.0), OfflineRoute(14.0, 20.0), 1500.0).minutes - 25.0) < 1e-8)
     check(runCatching { DualFareMean.combinedRoute(OfflineRoute(3.0, 7.0), OfflineRoute(4.0, 5.0, provisional = true)) }.isFailure)
     check(runCatching { DualFareMean.mean(Double.NaN, 1.0) }.isFailure)
 '''))
