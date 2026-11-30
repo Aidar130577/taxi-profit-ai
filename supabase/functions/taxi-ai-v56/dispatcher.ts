@@ -3,7 +3,7 @@ export type Provider<T> = {
   freeTierVerified: boolean;
   billingDisabled: boolean;
   privacyVerified: boolean;
-  reserve: () => Promise<boolean>;
+  reserve: (signal: AbortSignal) => Promise<boolean>;
   run: (signal: AbortSignal) => Promise<T>;
   validate: (value: T) => boolean;
 };
@@ -31,7 +31,7 @@ export async function dispatch<T>(providers:readonly Provider<T>[], deadline:num
     if(parent?.aborted) abort();
     const timer=setTimeout(abort,Math.min(remaining,900));
     try {
-      if(!await bounded(p.reserve,controller.signal)) continue;
+      if(!await bounded(()=>p.reserve(controller.signal),controller.signal)) continue;
       const value=await bounded(()=>p.run(controller.signal),controller.signal);
       if(!controller.signal.aborted && performance.now()<deadline && p.validate(value))
         return {ok:true,provider:p.id,value,elapsedMs:performance.now()-start};

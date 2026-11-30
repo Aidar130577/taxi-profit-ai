@@ -1,9 +1,14 @@
 // No user data, no arbitrary prompt, no model fallback outside allowlist.
+export const probeModels = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-flash-latest"] as const;
+export type ProbeModel = typeof probeModels[number];
 export type ProbeResult = { model:string; status:number; elapsedMs:number; valid:boolean };
-export async function probeGemini(model:string, signal:AbortSignal, reserve:()=>Promise<boolean>):Promise<ProbeResult> {
+export function isProbeModel(value: unknown): value is ProbeModel {
+  return probeModels.some(model => model === value);
+}
+export async function probeGemini(model:ProbeModel, signal:AbortSignal, reserve:()=>Promise<boolean>):Promise<ProbeResult> {
   const start=performance.now();
   const result=(status:number,valid=false)=>({model,status,valid,elapsedMs:Math.round(performance.now()-start)});
-  if(!["gemini-2.5-flash-lite","gemini-flash-latest"].includes(model)) return result(400);
+  if(!isProbeModel(model)) return result(400);
   // Operator must independently verify project billing and free quota for this exact model.
   if(Deno.env.get("GEMINI_FREE_ONLY_VERIFIED")!=="true" || Deno.env.get("GEMINI_BILLING_DISABLED_VERIFIED")!=="true") return result(412);
   const key=Deno.env.get("GEMINI_API_KEY");

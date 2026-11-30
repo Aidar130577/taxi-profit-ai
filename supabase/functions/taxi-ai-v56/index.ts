@@ -1,0 +1,166 @@
+import { dispatch } from "./dispatcher.ts";
+import { isProbeModel, probeGemini } from "./gemini.ts";
+import { almatyPoint, tomTomRoute, validMetrics } from "./route.ts";
+
+const routeProvider = "tomtom-orbis-routing";
+const json = (status: number, payload: unknown) =>
+  Response.json(payload, { status, headers: { "Cache-Control": "no-store" } });
+
+async function smallJson(
+  request: Request,
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error("EMPTY_BODY");
+  const abort = () => void reader.cancel().catch(() => {});
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    signal.throwIfAborted();
+    let length = 0;
+    let text = "";
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    while (true) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      length += value.length;
+      if (length > 1024) throw new Error("BODY_TOO_LARGE");
+      text += decoder.decode(value, { stream: true });
+    }
+    const body: unknown = JSON.parse(text + decoder.decode());
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      throw new Error("INVALID_BODY");
+    }
+    return body as Record<string, unknown>;
+  } finally {
+    signal.removeEventListener("abort", abort);
+    void reader.cancel().catch(() => {});
+  }
+}
+
+const url = Deno.env.get("SUPABASE_URL");
+const publishableKey = Deno.env.get("SUPABASE_ANON_KEY");
+const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
+export async function handle(request: Request): Promise<Response> {
+  const start = performance.now();
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(2500)]);
+  if (request.method !== "POST") return json(405, { code: "POST_REQUIRED" });
+  const authorization = request.headers.get("Authorization") ?? "";
+  if (
+    !/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(
+      authorization,
+    )
+  ) {
+    return json(401, { code: "AUTH_REQUIRED" });
+  }
+  if (!url || !publishableKey || !serviceKey) {
+    return json(503, { code: "SERVICE_UNAVAILABLE" });
+  }
+
+  try {
+    const auth = await fetch(`${url}/auth/v1/user`, {
+      headers: { apikey: publishableKey, Authorization: authorization },
+      redirect: "error",
+      signal,
+    });
+    if (!auth.ok) {
+      await auth.body?.cancel();
+      const authRejected = auth.status === 401 || auth.status === 403;
+      return json(authRejected ? 401 : 503, {
+        code: authRejected ? "AUTH_REQUIRED" : "SERVICE_UNAVAILABLE",
+      });
+    }
+    const user = await auth.json();
+    if (
+      typeof user?.id !== "string" || user.is_anonymous !== false ||
+      user.app_metadata?.taxi_v56 !== true
+    ) return json(403, { code: "ROUTE_ACCESS_DENIED" });
+
+    let body: Record<string, unknown>;
+    try {
+      body = await smallJson(request, signal);
+    } catch {
+      return signal.aborted
+        ? json(504, { code: "DEADLINE" })
+        : json(400, { code: "INVALID_REQUEST" });
+    }
+    const reserve = async (
+      provider: string,
+      quotaSignal: AbortSignal,
+    ): Promise<boolean> => {
+      const response = await fetch(`${url}/rest/v1/rpc/taxi_v56_reserve`, {
+        method: "POST",
+        signal: quotaSignal,
+        redirect: "error",
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ p_provider: provider }),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return false;
+      }
+      return await response.json() === true;
+    };
+
+    // Separate synthetic capability probe. Order data never goes to Gemini.
+    if (
+      body.operation === "probe" && Object.keys(body).length === 2 &&
+      isProbeModel(body.model)
+    ) {
+      if (user.app_metadata.taxi_v56_operator !== true) {
+        return json(403, { code: "PROBE_ACCESS_DENIED" });
+      }
+      const model = body.model;
+      const result = await probeGemini(
+        model,
+        signal,
+        () => reserve(model, signal),
+      );
+      return json(result.valid ? 200 : 503, result);
+    }
+
+    const { from, to } = body;
+    if (
+      Object.keys(body).length !== 2 || !almatyPoint(from) ||
+      !almatyPoint(to) ||
+      (from.lat === to.lat && from.lon === to.lon)
+    ) return json(400, { code: "INVALID_ENDPOINTS" });
+    const key = Deno.env.get("TOMTOM_API_KEY");
+    const result = await dispatch(
+      [{
+        id: routeProvider,
+        freeTierVerified: Boolean(key) &&
+          Deno.env.get("TOMTOM_FREEMIUM_VERIFIED") === "true",
+        billingDisabled:
+          Deno.env.get("TOMTOM_BILLING_DISABLED_VERIFIED") === "true",
+        privacyVerified: Deno.env.get("TOMTOM_PRIVACY_VERIFIED") === "true",
+        reserve: (quotaSignal) => reserve(routeProvider, quotaSignal),
+        run: (providerSignal) =>
+          tomTomRoute(key ?? "", from, to, providerSignal),
+        validate: validMetrics,
+      }],
+      start + 2500,
+      signal,
+    );
+    if (!result.ok) {
+      return json(signal.aborted ? 504 : 503, { code: result.code });
+    }
+    return json(200, {
+      ...result.value,
+      provider: result.provider,
+      trafficMode: "live_requested",
+      elapsedMs: Math.round(performance.now() - start),
+    });
+  } catch {
+    return signal.aborted
+      ? json(504, { code: "DEADLINE" })
+      : json(503, { code: "SERVICE_UNAVAILABLE" });
+  }
+}
+
+if (import.meta.main) Deno.serve(handle);
