@@ -18,14 +18,33 @@ diagnostics() {
 
 wait_for_log() {
     local message="$1"
+    local pid="${2:-}"
+    local -a log_args=(-d -s "$log_tag:V")
+    if [[ -n "$pid" ]]; then log_args+=(--pid="$pid"); fi
     for attempt in {1..25}; do
-        if adb logcat -d -s "$log_tag:V" | grep -F "$message" >/dev/null; then
+        if adb logcat "${log_args[@]}" | grep -F "$message" >/dev/null; then
             return 0
         fi
         sleep 1
     done
     diagnostics
     echo "Expected app event: $message" >&2
+    return 1
+}
+
+wait_for_pid() {
+    local previous="${1:-}"
+    local pid
+    for attempt in {1..25}; do
+        pid=$(adb shell pidof "$package" | tr -d '\r' || true)
+        if [[ "$pid" =~ ^[0-9]+$ && "$pid" != "$previous" ]]; then
+            printf '%s\n' "$pid"
+            return 0
+        fi
+        sleep 1
+    done
+    diagnostics >&2
+    echo "Expected running package $package with a PID different from '$previous'" >&2
     return 1
 }
 
@@ -153,8 +172,7 @@ echo "Service connection, overlay and reconnect verified on API $api"
 
 # Simulate Android losing the application process, without rebooting the emulator.
 # A genuine reconnect must redraw the overlay with the saved shift flag.
-old_pid=$(adb shell pidof "$package" | tr -d '\r')
-test -n "$old_pid"
+old_pid=$(wait_for_pid)
 # Android 10 allows run-as to send SIGTERM to a debuggable app, but bars SIGKILL.
 # Keep the process-replacement and overlay recovery assertions on every API.
 process_signal=-KILL
@@ -162,20 +180,14 @@ if (( api == 29 )); then process_signal=-TERM; fi
 adb logcat -c
 if ! adb shell run-as "$package" kill "$process_signal" "$old_pid"; then
     # Android may have already replaced the process during service rebinding.
-    current_pid=$(adb shell pidof "$package" | tr -d '\r' || true)
-    if [[ -z "$current_pid" || "$current_pid" == "$old_pid" ]]; then
-        diagnostics
-        exit 1
-    fi
+    current_pid=$(wait_for_pid "$old_pid")
     echo "Process changed before kill; retrying with current PID"
     old_pid="$current_pid"
     adb shell run-as "$package" kill "$process_signal" "$old_pid"
 fi
-wait_for_log "Accessibility service connected"
-wait_for_log "Order overlay attached"
-new_pid=$(adb shell pidof "$package" | tr -d '\r')
-test -n "$new_pid"
-test "$old_pid" != "$new_pid"
+new_pid=$(wait_for_pid "$old_pid")
+wait_for_log "Accessibility service connected" "$new_pid"
+wait_for_log "Order overlay attached" "$new_pid"
 echo "Calculator restored after process death without reboot on API $api"
 
 
