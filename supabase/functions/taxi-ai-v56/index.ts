@@ -72,6 +72,7 @@ export async function handle(request: Request): Promise<Response> {
       });
     }
     const user = await auth.json();
+    signal.throwIfAborted();
     if (
       typeof user?.id !== "string" || user.is_anonymous !== false ||
       user.app_metadata?.taxi_v56 !== true
@@ -150,6 +151,8 @@ export async function handle(request: Request): Promise<Response> {
     if (!result.ok) {
       return json(signal.aborted ? 504 : 503, { code: result.code });
     }
+    // Never return a successful route after the shared deadline.
+    signal.throwIfAborted();
     return json(200, {
       ...result.value,
       provider: result.provider,
