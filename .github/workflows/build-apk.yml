@@ -1,6 +1,11 @@
 name: Build Taxi Profit AI Android APK
 on:
   workflow_dispatch:
+    inputs:
+      publish_test_apk_from_run:
+        description: 'Optional build run ID to publish as a direct test APK download'
+        type: string
+        required: false
   pull_request:
     branches: [main, fix/v43-stability, fix/v44-hyperos-recovery, fix/v45-route-diagnostics, fix/v47-road-only, fix/v50-exact-geocode]
   push:
@@ -18,6 +23,7 @@ permissions:
   contents: read
 jobs:
   build:
+    if: ${{ inputs.publish_test_apk_from_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -303,3 +309,40 @@ jobs:
           target: google_apis
           disable-animations: true
           script: bash ci/test_accessibility_connection.sh ZnayTsenu-v55-smart-geocode.apk kz.taxiprofitai.roadonly
+
+  publish-test-apk:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/v56-super-core' && inputs.publish_test_apk_from_run != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_RUN_ID: ${{ inputs.publish_test_apk_from_run }}
+    steps:
+      - name: Publish the verified test APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID")
+          jq -e --arg repo "$GH_REPO" '
+            .head_branch == "fix/v56-super-core" and
+            .head_repository.full_name == $repo and
+            .path == ".github/workflows/build-apk.yml"
+          ' <<< "$run" >/dev/null
+          gh run view "$SOURCE_RUN_ID" --json jobs --jq '
+            .jobs[] | select(.name == "build" and .conclusion == "success") | .name
+          ' | grep -Fx build
+          sha=$(jq -er '.head_sha' <<< "$run")
+          number=$(jq -er '.run_number' <<< "$run")
+          gh run download "$SOURCE_RUN_ID" -n ZnayTsenu-v55-smart-geocode-branded-apk
+          apk="ZnayTsenu-v56-test-build-$number.apk"
+          mv ZnayTsenu-v55-smart-geocode.apk "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+          sha256sum "$apk" | tee "$apk.sha256"
+          gh release create "v56-test-build-$number" "$apk" "$apk.sha256" \
+            --target "$sha" --prerelease --latest=false --title "Знай цену — тестовая сборка №$number" \
+            --notes "Тестовый APK из GitHub Actions №$number ($sha). Сборка для проверки владельцем."
