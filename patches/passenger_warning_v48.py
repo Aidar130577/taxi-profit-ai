@@ -36,8 +36,10 @@ edit("TrialStore.kt", 'fixed: Double?, multiplier: Double?): Long {', 'fixed: Do
 edit("TrialStore.kt", 'demandMultiplier = multiplier)\n', 'demandMultiplier = multiplier, assumedEv = assumedEv)\n')
 edit("RadarAccessibilityService.kt", 'knownSurcharge(quote), knownMultiplier(quote)).also(tripProgress::attachTrial)', 'knownSurcharge(quote), knownMultiplier(quote), quote.assumedEv).also(tripProgress::attachTrial)')
 edit("LearnedRates.kt", '!it.excluded && it.tariff == rate.title', '!it.excluded && !it.assumedEv && it.tariff == rate.title')
-# Guard against invalid or late road result causing a quote failure.
-edit("RadarAccessibilityService.kt", 'DualFareMean.combinedRoute(badgeRoute, route, DualFareMean.fixedDemand(newer.demand)) else null', 'runCatching { DualFareMean.combinedRoute(badgeRoute, route, DualFareMean.fixedDemand(newer.demand)) }.getOrNull() else null')
+# dual_fare_v47.py already guards this call against invalid road results.
+radar = (root / "RadarAccessibilityService.kt").read_text()
+guarded_route = 'runCatching { DualFareMean.combinedRoute(badgeRoute, route, DualFareMean.fixedDemand(newer.demand)) }.getOrNull() else null'
+assert radar.count(guarded_route) == 1, "Expected exactly one guarded route calculation from dual_fare_v47.py"
 p=Path("core-tests/OfferDemandCheck.kt")
 s=p.read_text()
 import re
