@@ -34,23 +34,23 @@ Deno.test("route and model probe enforce authorization, independent quota and re
       travelDurationInSeconds: 1500,
       trafficDelayDurationInSeconds: 0,
     };
-    function equal(actual: unknown, expected: unknown) {
+    const equal = (actual: unknown, expected: unknown) => {
       if (JSON.stringify(actual) !== JSON.stringify(expected)) {
         throw new Error(
           `Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
         );
       }
-    }
-    globalThis.fetch = async (input, init) => {
+    };
+    globalThis.fetch = (input, init) => {
       const url = String(input);
       if (url.endsWith("/auth/v1/user")) {
         calls.push("auth");
-        return Response.json(user);
+        return Promise.resolve(Response.json(user));
       }
       const body = JSON.parse(String(init?.body));
       if (url.endsWith("/rpc/taxi_v56_reserve")) {
         calls.push(body.p_provider);
-        return Response.json(permit);
+        return Promise.resolve(Response.json(permit));
       }
       if (url.startsWith("https://api.tomtom.com/")) {
         calls.push("tomtom");
@@ -59,14 +59,14 @@ Deno.test("route and model probe enforce authorization, independent quota and re
           destination: { type: "Point", coordinates: [to.lon, to.lat] },
         });
         equal([body.traffic, body.travelMode], ["live", "car"]);
-        return Response.json({ routes: [{ summary }] });
+        return Promise.resolve(Response.json({ routes: [{ summary }] }));
       }
       if (url.startsWith("https://generativelanguage.googleapis.com/")) {
         calls.push("gemini");
         equal(body.contents, [{ parts: [{ text: "Return exactly OK" }] }]);
-        return Response.json({
+        return Promise.resolve(Response.json({
           candidates: [{ content: { parts: [{ text: "OK" }] } }],
-        });
+        }));
       }
       throw new Error("Unexpected network call");
     };
