@@ -6,6 +6,10 @@ on:
         description: 'Optional build run ID to publish as a direct test APK download'
         type: string
         required: false
+      verify_test_apk_release:
+        description: 'Optional published test build number to verify on emulators'
+        type: string
+        required: false
   pull_request:
     branches: [main, fix/v43-stability, fix/v44-hyperos-recovery, fix/v45-route-diagnostics, fix/v47-road-only, fix/v50-exact-geocode]
   push:
@@ -23,7 +27,7 @@ permissions:
   contents: read
 jobs:
   build:
-    if: ${{ inputs.publish_test_apk_from_run == '' }}
+    if: ${{ !inputs.publish_test_apk_from_run && !inputs.verify_test_apk_release }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -288,6 +292,7 @@ jobs:
   accessibility:
     name: Calculator overlay on Android API ${{ matrix.api }}
     needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/v56-super-core' && inputs.verify_test_apk_release && !inputs.publish_test_apk_from_run)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -297,8 +302,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: ${{ !inputs.verify_test_apk_release }}
         with:
           name: ZnayTsenu-v55-smart-geocode-branded-apk
+      - name: Download the published test APK
+        if: ${{ inputs.verify_test_apk_release }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_BUILD: ${{ inputs.verify_test_apk_release }}
+        run: |
+          [[ "$TEST_BUILD" =~ ^[0-9]+$ ]]
+          apk="ZnayTsenu-v56-test-build-$TEST_BUILD.apk"
+          gh release download "v56-test-build-$TEST_BUILD" --pattern "$apk" --pattern "$apk.sha256"
+          sha256sum -c "$apk.sha256"
+          mv "$apk" ZnayTsenu-v55-smart-geocode.apk
       - name: Enable hardware virtualization
         run: sudo chmod 666 /dev/kvm
       - name: Test service and calculator overlay
