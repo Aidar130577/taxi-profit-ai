@@ -145,6 +145,9 @@ jobs:
           python3 ../patches/exact_geocode_v50.py
           python3 ../patches/hybrid_geocode_v52.py
           python3 ../patches/smart_geocode_v55.py
+          if [[ "$GITHUB_REF" == refs/heads/fix/v56-super-core ]]; then
+            python3 ../patches/online_route_v56.py
+          fi
           mkdir -p app/src/main/assets/tessdata
           for lang in rus kaz eng; do
             curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$lang.traineddata" -o "app/src/main/assets/tessdata/$lang.traineddata"
@@ -159,6 +162,7 @@ jobs:
           echo "7e9b1860e41668d4083c07e11c3f719ec28841c61e8957cb690acf4c0e301f74  $ICON" | sha256sum -c -
           python3 - <<'PY'
           from pathlib import Path
+          import os
           m = Path("android-project/app/src/main/AndroidManifest.xml")
           s = m.read_text()
           assert '<application ' in s and 'android:icon=' not in s
@@ -168,8 +172,12 @@ jobs:
           assert 'versionCode = 17' in s
           assert 'minSdk = 26' in s
           assert 'applicationId = "kz.taxiprofitai"' in s
-          s = s.replace('applicationId = "kz.taxiprofitai"', 'applicationId = "kz.taxiprofitai.roadonly"')
-          g.write_text(s.replace('minSdk = 26', 'minSdk = 29').replace('versionCode = 17', 'versionCode = 55').replace('0.17.0-approved-overlays', '0.55.0-smart-geocode'))
+          v56 = os.environ["GITHUB_REF"] == "refs/heads/fix/v56-super-core"
+          package = "kz.taxiprofitai.onlinepilot" if v56 else "kz.taxiprofitai.roadonly"
+          code = 56 if v56 else 55
+          name = "0.56.0-online-pilot" if v56 else "0.55.0-smart-geocode"
+          s = s.replace('applicationId = "kz.taxiprofitai"', f'applicationId = "{package}"')
+          g.write_text(s.replace('minSdk = 26', 'minSdk = 29').replace('versionCode = 17', f'versionCode = {code}').replace('0.17.0-approved-overlays', name))
           PY
       - uses: actions/setup-java@v4
         with:
@@ -210,7 +218,7 @@ jobs:
       - name: Build offline Almaty address index
         run: |
           python3 -m pip install --target "$RUNNER_TEMP/osm-python" 'osmium==4.3.2'
-          curl --fail --location --retry 3 --max-time 240 \
+          curl --fail --location --retry 3 --retry-all-errors --max-time 240 \
             'https://download.geofabrik.de/asia/kazakhstan-latest.osm.pbf' -o "$RUNNER_TEMP/kazakhstan.osm.pbf"
           PYTHONPATH="$RUNNER_TEMP/osm-python" python3 patches/build_almaty_index.py \
             "$RUNNER_TEMP/kazakhstan.osm.pbf" android-project/app/src/main/assets/almaty-osm.sqlite
@@ -265,8 +273,13 @@ jobs:
         run: |
           APK=android-project/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee apk-badging.txt
-          grep -q "versionCode='55'" apk-badging.txt
-          grep -q "package: name='kz.taxiprofitai.roadonly'" apk-badging.txt
+          if [[ "$GITHUB_REF" == refs/heads/fix/v56-super-core ]]; then
+            grep -Fq "versionCode='56' versionName='0.56.0-online-pilot'" apk-badging.txt
+            grep -Fq "package: name='kz.taxiprofitai.onlinepilot'" apk-badging.txt
+          else
+            grep -Fq "versionCode='55'" apk-badging.txt
+            grep -Fq "package: name='kz.taxiprofitai.roadonly'" apk-badging.txt
+          fi
           grep -q "^sdkVersion:'29'$" apk-badging.txt
           grep -q "application-label:'Знай цену'" apk-badging.txt
           grep -q "application-icon-480:.*ic_launcher" apk-badging.txt
@@ -326,7 +339,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash ci/test_accessibility_connection.sh ZnayTsenu-v55-smart-geocode.apk kz.taxiprofitai.roadonly
+          script: bash ci/test_accessibility_connection.sh ZnayTsenu-v55-smart-geocode.apk
 
   publish-test-apk:
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/v56-super-core' && inputs.publish_test_apk_from_run != '' }}

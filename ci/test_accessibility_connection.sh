@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-package=${2:-kz.taxiprofitai}
+package=${2:-$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump packagename "$1")}
+[[ "$package" =~ ^kz\.taxiprofitai(\.(roadonly|onlinepilot))?$ ]]
 activity="$package/kz.taxiprofitai.MainActivity"
 service="$package/kz.taxiprofitai.RadarAccessibilityService"
 driver_package=ru.yandex.taximeter

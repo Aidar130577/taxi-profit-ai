@@ -1,0 +1,143 @@
+package kz.taxiprofitai
+
+import android.app.AlertDialog
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Toast
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONObject
+
+internal object OnlineTripRouter {
+    const val SOURCE = "TomTom"
+    private const val PROJECT = "https://vlwixqrjgzbxhyhpbdfo.supabase.co"
+    private const val PUBLISHABLE_KEY = "sb_publishable_qKWpwN29OE8yDqdQifO20g_SAZqBy4x"
+    private val jsonType = "application/json".toMediaType()
+    private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .retryOnConnectionFailure(false).build()
+    private val ui = Handler(Looper.getMainLooper())
+    private data class Session(val token: String, val expiresAt: Long)
+    private var session: Session? = null
+    private var pilotEnabled = false
+    private var loginGeneration = 0
+    val enabled: Boolean get() = pilotEnabled
+
+    fun show(context: Context) {
+        if (enabled) {
+            AlertDialog.Builder(context).setTitle("Онлайн-маршруты")
+                .setMessage("Выключить онлайн-пилот и вернуться к прежнему расчёту?")
+                .setPositiveButton("Выключить") { _, _ ->
+                    loginGeneration++
+                    session = null
+                    pilotEnabled = false
+                }
+                .setNegativeButton("Оставить", null)
+                .setNeutralButton("Войти заново") { _, _ -> showLogin(context) }
+                .show()
+        } else showLogin(context)
+    }
+
+    private fun showLogin(context: Context) {
+        val email = EditText(context).apply {
+            hint = "Email"
+            inputType = 0x21
+            setSingleLine()
+        }
+        val password = EditText(context).apply {
+            hint = "Пароль"
+            inputType = 0x81
+            setSingleLine()
+        }
+        val fields = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(email)
+            addView(password)
+        }
+        AlertDialog.Builder(context).setTitle("Онлайн-пилот 0.56")
+            .setMessage("Используйте тестовую учётную запись. После входа координаты точек А и Б будут передаваться в Supabase и TomTom для построения маршрута. Используйте только заказы с разрешением на передачу координат.")
+            .setView(fields)
+            .setPositiveButton("Войти и включить") { _, _ ->
+                val login = email.text.toString().trim()
+                val secret = password.text.toString()
+                password.text.clear()
+                if (login.isNotEmpty() && secret.isNotEmpty()) signIn(context, login, secret)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun signIn(context: Context, email: String, password: String) {
+        val generation = ++loginGeneration
+        val data = JSONObject().put("email", email).put("password", password)
+        val request = baseRequest("/auth/v1/token?grant_type=password", data).build()
+        execute(request, 8_000, { body ->
+            val user = body.getJSONObject("user")
+            require(!user.optBoolean("is_anonymous", true) && user.getJSONObject("app_metadata").optBoolean("taxi_v56"))
+            val token = body.getString("access_token")
+            val seconds = body.getLong("expires_in")
+            require(token.isNotBlank() && seconds in 1L..86_400L)
+            Session(token, SystemClock.elapsedRealtime() + seconds * 1_000)
+        }) { result ->
+            if (loginGeneration == generation) {
+                result.onSuccess { session = it; pilotEnabled = true }
+                Toast.makeText(context, if (result.isSuccess) "Онлайн-пилот включён"
+                    else "Вход недоступен. Проверьте учётную запись пилота.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun route(from: BRouterConnector.Point, to: BRouterConnector.Point, timeoutMs: Long,
+              done: (Result<OfflineRoute>) -> Unit): Call? {
+        val token = session?.takeIf { SystemClock.elapsedRealtime() < it.expiresAt }?.token
+        if (token == null || timeoutMs <= 0) {
+            done(Result.failure(IOException("Нет активной сессии или времени на маршрут")))
+            return null
+        }
+        fun point(value: BRouterConnector.Point) = JSONObject().put("lat", value.lat).put("lon", value.lon)
+        val data = JSONObject().put("from", point(from)).put("to", point(to))
+        val request = baseRequest("/functions/v1/taxi-ai-v56", data).header("Authorization", "Bearer $token").build()
+        return execute(request, timeoutMs, { body ->
+            require(body.getString("provider") == "tomtom-orbis-routing" && body.getString("trafficMode") == "live_requested")
+            val meters = body.getDouble("distanceMeters")
+            val seconds = body.getDouble("durationSeconds")
+            require(meters in 1.0..200_000.0 && seconds in 1.0..28_800.0 && meters / seconds <= 55)
+            OfflineRoute(meters / 1000, seconds / 60, source = SOURCE)
+        }, done)
+    }
+
+    private fun baseRequest(path: String, body: JSONObject) = Request.Builder()
+        .url(PROJECT + path).header("apikey", PUBLISHABLE_KEY).header("Cache-Control", "no-store")
+        .post(body.toString().toRequestBody(jsonType))
+
+    private fun <T> execute(request: Request, timeoutMs: Long, parse: (JSONObject) -> T,
+                            done: (Result<T>) -> Unit): Call {
+        val call = http.newCall(request)
+        call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                ui.post { done(Result.failure(e)) }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val result = runCatching {
+                    response.use {
+                        if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+                        parse(JSONObject(requireNotNull(it.body).string()))
+                    }
+                }
+                ui.post { done(result) }
+            }
+        })
+        return call
+    }
+}
