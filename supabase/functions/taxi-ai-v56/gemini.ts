@@ -1,0 +1,22 @@
+// No user data, no arbitrary prompt, no model fallback outside allowlist.
+export type ProbeResult = { model:string; status:number; elapsedMs:number; valid:boolean };
+export async function probeGemini(model:string, signal:AbortSignal, reserve:()=>Promise<boolean>):Promise<ProbeResult> {
+  const start=performance.now();
+  const result=(status:number,valid=false)=>({model,status,valid,elapsedMs:Math.round(performance.now()-start)});
+  if(!["gemini-2.5-flash-lite","gemini-flash-latest"].includes(model)) return result(400);
+  // Operator must independently verify project billing and free quota for this exact model.
+  if(Deno.env.get("GEMINI_FREE_ONLY_VERIFIED")!=="true" || Deno.env.get("GEMINI_BILLING_DISABLED_VERIFIED")!=="true") return result(412);
+  const key=Deno.env.get("GEMINI_API_KEY");
+  if(!key) return result(503);
+  try {
+    if(signal.aborted || !await reserve() || signal.aborted) return result(429);
+    const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
+      method:"POST",signal,redirect:"error",headers:{"x-goog-api-key":key,"Content-Type":"application/json"},
+      body:JSON.stringify({contents:[{parts:[{text:"Return exactly OK"}]}],generationConfig:{temperature:0,maxOutputTokens:16}})
+    });
+    if(!response.ok) { await response.body?.cancel(); return result(response.status); }
+    const body=await response.json();
+    const answer=body?.candidates?.[0]?.content?.parts?.map((p:{text?:string})=>p.text??"").join("").trim();
+    return result(response.status,answer==="OK"&&!signal.aborted);
+  } catch { return result(signal.aborted?408:502); }
+}
