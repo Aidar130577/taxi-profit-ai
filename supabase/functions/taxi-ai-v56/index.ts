@@ -110,7 +110,10 @@ export async function handle(request: Request): Promise<Response> {
         await response.body?.cancel();
         return false;
       }
-      return await response.json() === true;
+      const allowed = await response.json() === true;
+      quotaSignal.throwIfAborted();
+      signal.throwIfAborted();
+      return allowed;
     };
 
     // Separate synthetic capability probe. Order data never goes to Gemini.
