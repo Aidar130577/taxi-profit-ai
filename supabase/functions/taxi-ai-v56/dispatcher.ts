@@ -12,7 +12,7 @@ async function bounded<T>(fn:()=>Promise<T>, signal:AbortSignal):Promise<T> {
   if(signal.aborted) throw new Error("deadline");
   let abort!:()=>void;
   try {
-    return await Promise.race([Promise.resolve().then(fn),new Promise<T>((_,reject)=>{
+    return await Promise.race([Promise.resolve().then(()=>{ signal.throwIfAborted(); return fn(); }),new Promise<T>((_,reject)=>{
       abort=()=>reject(new Error("deadline"));
       signal.addEventListener("abort",abort,{once:true});
       if(signal.aborted) abort();
@@ -32,6 +32,7 @@ export async function dispatch<T>(providers:readonly Provider<T>[], deadline:num
     const timer=setTimeout(abort,Math.min(remaining,900));
     try {
       if(!await bounded(()=>p.reserve(controller.signal),controller.signal)) continue;
+      if(controller.signal.aborted || parent?.aborted || performance.now()>=deadline) continue;
       const value=await bounded(()=>p.run(controller.signal),controller.signal);
       if(!controller.signal.aborted && performance.now()<deadline && p.validate(value))
         return {ok:true,provider:p.id,value,elapsedMs:performance.now()-start};
