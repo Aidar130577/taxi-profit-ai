@@ -122,6 +122,8 @@ export async function handle(request: Request): Promise<Response> {
         signal,
         () => reserve(model, signal),
       );
+      signal.throwIfAborted();
+      if (performance.now() - start >= 2500) return json(504, { code: "DEADLINE" });
       return json(result.valid ? 200 : 503, result);
     }
 
@@ -153,6 +155,7 @@ export async function handle(request: Request): Promise<Response> {
     }
     // Never return a successful route after the shared deadline.
     signal.throwIfAborted();
+    if (performance.now() - start >= 2500) return json(504, { code: "DEADLINE" });
     return json(200, {
       ...result.value,
       provider: result.provider,
