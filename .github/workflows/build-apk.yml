@@ -173,9 +173,9 @@ jobs:
           assert 'minSdk = 26' in s
           assert 'applicationId = "kz.taxiprofitai"' in s
           v56 = os.environ["GITHUB_REF"] == "refs/heads/fix/v56-super-core"
-          package = "kz.taxiprofitai.onlinepilot" if v56 else "kz.taxiprofitai.roadonly"
-          code = 56 if v56 else 55
-          name = "0.56.0-online-pilot" if v56 else "0.55.0-smart-geocode"
+          package = "kz.taxiprofitai.onlinecore" if v56 else "kz.taxiprofitai.roadonly"
+          code = 57 if v56 else 55
+          name = "0.56.1-online" if v56 else "0.55.0-smart-geocode"
           s = s.replace('applicationId = "kz.taxiprofitai"', f'applicationId = "{package}"')
           g.write_text(s.replace('minSdk = 26', 'minSdk = 29').replace('versionCode = 17', f'versionCode = {code}').replace('0.17.0-approved-overlays', name))
           PY
@@ -274,8 +274,8 @@ jobs:
           APK=android-project/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee apk-badging.txt
           if [[ "$GITHUB_REF" == refs/heads/fix/v56-super-core ]]; then
-            grep -Fq "versionCode='56' versionName='0.56.0-online-pilot'" apk-badging.txt
-            grep -Fq "package: name='kz.taxiprofitai.onlinepilot'" apk-badging.txt
+            grep -Fq "versionCode='57' versionName='0.56.1-online'" apk-badging.txt
+            grep -Fq "package: name='kz.taxiprofitai.onlinecore'" apk-badging.txt
           else
             grep -Fq "versionCode='55'" apk-badging.txt
             grep -Fq "package: name='kz.taxiprofitai.roadonly'" apk-badging.txt

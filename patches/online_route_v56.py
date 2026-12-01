@@ -1,4 +1,4 @@
-"""Attach the opt-in online pilot after the existing Android patches."""
+"""Attach the TomTom-only order calculator after the existing Android patches."""
 from pathlib import Path
 from shutil import copyfile
 
@@ -13,9 +13,15 @@ def edit(file, old, new):
     path.write_text(source.replace(old, new, 1))
 
 
-edit("MainActivity.kt", '        root.addView(action("TomTom · тест пробок")',
-     '        root.addView(action("Онлайн-маршруты · пилот 0.56") { OnlineTripRouter.show(this) })\n'
-     '        root.addView(action("TomTom · тест пробок")')
+edit("MainActivity.kt", '        root.addView(action("TomTom · тест пробок") { TomTomPilot.show(this) })',
+     '        root.addView(action("Онлайн-маршруты") { OnlineTripRouter.show(this) })')
+edit("OfflineRoutePipeline.kt", "    fun prepare() {", "    fun prepare(prepareRoads: Boolean = true) {")
+edit("OfflineRoutePipeline.kt", "        brouter.prepare()", "        if (prepareRoads) brouter.prepare()")
+edit("RadarAccessibilityService.kt", "routePipeline = it }.prepare()", "routePipeline = it }.prepare(prepareRoads = false)")
+# Keep displayed fares and the accepted-order path. Incoming forecasts require TomTom.
+edit("RadarAccessibilityService.kt",
+     "(!rememberIncoming || newer.hiddenStops || newer.pickup.isNullOrBlank() || newer.destination.isNullOrBlank())",
+     "!rememberIncoming")
 
 edit("OfflineRoutePipeline.kt", "    private fun codeOf(e: Throwable?)", """    fun calculateOnline(a: String, b: String, pickupKm: Double?, deadline: Long,
                         callback: (Result<OfflineRoute>) -> Unit): () -> Unit {
@@ -74,7 +80,7 @@ edit("RadarAccessibilityService.kt", "    private fun closeOffer() {", """    pr
         cancelOnline = null
         onlineQuotePendingDraw = false""")
 edit("RadarAccessibilityService.kt", "            if(key!=routeKey){\n                routeKey=key;estimate=null",
-     """            val online = rememberIncoming && OnlineTripRouter.enabled
+     """            val online = OnlineTripRouter.authorized
             val calculationKey = "$online|$key"
             if(calculationKey!=routeKey){
                 cancelOnline?.invoke()
@@ -83,7 +89,10 @@ edit("RadarAccessibilityService.kt", "            if(key!=routeKey){\n          
                 routeKey=calculationKey;estimate=null""")
 edit("RadarAccessibilityService.kt",
      '                } else {\n                    routeStatus = "Маршрут рассчитывается..."',
-     '''                } else if (online) {
+     '''                } else if (!online) {
+                    routeStatus = "Войдите для расчёта TomTom"
+                    Log.i("ZnayTsenuService", "Online route requires sign-in")
+                } else {
                     routeStatus = "Маршрут TomTom рассчитывается..."
                     val started = offerStartedAt ?: android.os.SystemClock.elapsedRealtime()
                     val deadline = started + 2_800L
@@ -112,3 +121,14 @@ edit("RadarAccessibilityService.kt",
                     }
                 } else {
                     routeStatus = "Маршрут рассчитывается..."''')
+
+# Omit the legacy order-service call path from the generated online build.
+service = root / "RadarAccessibilityService.kt"
+source = service.read_text()
+offline = '                } else {\n                    routeStatus = "Маршрут рассчитывается..."'
+end = '                }\n            }\n        } else if (windowChanged)'
+assert source.count(offline) == source.count(end) == 1
+start = source.index(offline)
+finish = source.index(end, start)
+assert "pipeline.calculate(" in source[start:finish]
+service.write_text(source[:start] + "\n" + source[finish:])

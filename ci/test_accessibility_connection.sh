@@ -2,7 +2,7 @@
 set -euo pipefail
 
 package=${2:-$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump packagename "$1")}
-[[ "$package" =~ ^kz\.taxiprofitai(\.(roadonly|onlinepilot))?$ ]]
+[[ "$package" =~ ^kz\.taxiprofitai(\.(roadonly|onlinepilot|onlinecore))?$ ]]
 activity="$package/kz.taxiprofitai.MainActivity"
 service="$package/kz.taxiprofitai.RadarAccessibilityService"
 driver_package=ru.yandex.taximeter
@@ -50,7 +50,7 @@ wait_for_pid() {
 }
 
 launch_driver_fixture() {
-    adb shell am start -W -n "$driver_package/.FixtureActivity"
+    adb shell am start -W -n "$driver_package/.FixtureActivity" --activity-single-top "$@"
 }
 
 build_driver_fixture() {
@@ -94,7 +94,9 @@ public final class FixtureActivity extends Activity {
                 + intent.getIntExtra("frame", 0));
         } else {
             screen.setText("Пропустить\nБ 12 км 1 ч 20 мин\n500 м · 4 мин\nБлижняя подача\nКомфорт+\n"
-                + "А: улица Тестовая, 135\nБ: Центральная улица, 8\nПассажир\nПринять ×1.00");
+                + "А: улица Тестовая, 135\nБ: Центральная улица, 8\nПассажир\n"
+                + (intent.getBooleanExtra("quoted", false) ? "Цена поездки: 1200 ₸\n" : "")
+                + "Принять ×1.00");
         }
         setContentView(screen);
     }
@@ -137,6 +139,14 @@ launch_driver_fixture
 adb logcat -c
 enable_service
 wait_for_log "Order overlay attached"
+if [[ "$package" == *.onlinecore ]]; then
+    wait_for_log "Online route requires sign-in"
+    if adb logcat -d -s "$log_tag:V" | grep -F "First offer quote drawn" >/dev/null; then
+        echo "Computed fare unexpectedly displayed without a session" >&2
+        exit 1
+    fi
+    launch_driver_fixture --ez quoted true
+fi
 wait_for_log "First offer quote drawn"
 wait_for_log "Almaty lookup prepared"
 latency=$(adb logcat -d -s "$log_tag:V" | sed -n 's/.*First offer quote drawn in \([0-9][0-9]*\)ms.*/\1/p' | head -n1)

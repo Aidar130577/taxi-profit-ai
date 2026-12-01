@@ -24,23 +24,23 @@ internal object OnlineTripRouter {
     private const val PROJECT = "https://vlwixqrjgzbxhyhpbdfo.supabase.co"
     private const val PUBLISHABLE_KEY = "sb_publishable_qKWpwN29OE8yDqdQifO20g_SAZqBy4x"
     private val jsonType = "application/json".toMediaType()
-    private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        .retryOnConnectionFailure(false).build()
+    private val http by lazy {
+        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .retryOnConnectionFailure(false).build()
+    }
     private val ui = Handler(Looper.getMainLooper())
     private data class Session(val token: String, val expiresAt: Long)
     private var session: Session? = null
-    private var pilotEnabled = false
     private var loginGeneration = 0
-    val enabled: Boolean get() = pilotEnabled
+    val authorized: Boolean get() = session?.let { SystemClock.elapsedRealtime() < it.expiresAt } == true
 
     fun show(context: Context) {
-        if (enabled) {
+        if (session != null) {
             AlertDialog.Builder(context).setTitle("Онлайн-маршруты")
-                .setMessage("Выключить онлайн-пилот и вернуться к прежнему расчёту?")
-                .setPositiveButton("Выключить") { _, _ ->
+                .setMessage("Выйти из учётной записи маршрутизации?")
+                .setPositiveButton("Выйти") { _, _ ->
                     loginGeneration++
                     session = null
-                    pilotEnabled = false
                 }
                 .setNegativeButton("Оставить", null)
                 .setNeutralButton("Войти заново") { _, _ -> showLogin(context) }
@@ -90,7 +90,7 @@ internal object OnlineTripRouter {
             Session(token, SystemClock.elapsedRealtime() + seconds * 1_000)
         }) { result ->
             if (loginGeneration == generation) {
-                result.onSuccess { session = it; pilotEnabled = true }
+                result.onSuccess { session = it }
                 Toast.makeText(context, if (result.isSuccess) "Онлайн-пилот включён"
                     else "Вход недоступен. Проверьте учётную запись пилота.", Toast.LENGTH_LONG).show()
             }
@@ -113,7 +113,10 @@ internal object OnlineTripRouter {
             val seconds = body.getDouble("durationSeconds")
             require(meters in 1.0..200_000.0 && seconds in 1.0..28_800.0 && meters / seconds <= 55)
             OfflineRoute(meters / 1000, seconds / 60, source = SOURCE)
-        }, done)
+        }) { result ->
+            if (session?.token == token && authorized) done(result)
+            else done(Result.failure(IOException("Сессия маршрутизации завершена")))
+        }
     }
 
     private fun baseRequest(path: String, body: JSONObject) = Request.Builder()
