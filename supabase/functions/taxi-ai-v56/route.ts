@@ -123,6 +123,7 @@ async function fetchTomTom(
       throw new Error("ROUTE_ENDPOINT_MISMATCH");
     }
   }
+  signal.throwIfAborted();
   return { metrics: result, geometry };
 }
 
