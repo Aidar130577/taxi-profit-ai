@@ -47,7 +47,8 @@ export async function tomTomRoute(
   signal: AbortSignal,
   request = fetch,
 ): Promise<RouteMetrics> {
-  const route = await fetchTomTom(key, from, to, signal, false, request);
+  // Validate endpoint geometry on the minimal Android metrics path as well.
+  const route = await fetchTomTom(key, from, to, signal, true, request);
   return route.metrics;
 }
 
