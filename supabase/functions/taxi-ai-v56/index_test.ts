@@ -29,6 +29,7 @@ Deno.test("route and model probe enforce authorization, independent quota and re
       app_metadata: { taxi_v56: true },
     };
     let permit = true;
+    let geometryAvailable = true;
     let summary: Record<string, number> = {
       lengthInMeters: 17_000,
       travelDurationInSeconds: 1500,
@@ -59,7 +60,17 @@ Deno.test("route and model probe enforce authorization, independent quota and re
           destination: { type: "Point", coordinates: [to.lon, to.lat] },
         });
         equal([body.traffic, body.travelMode], ["live", "car"]);
-        return Promise.resolve(Response.json({ routes: [{ summary }] }));
+        const attributes = new Headers(init?.headers).get("Attributes");
+        const legs =
+          attributes?.includes("routes.legs.path") && geometryAvailable
+            ? [{
+              path: {
+                type: "LineString",
+                coordinates: [[from.lon, from.lat], [to.lon, to.lat]],
+              },
+            }]
+            : undefined;
+        return Promise.resolve(Response.json({ routes: [{ summary, legs }] }));
       }
       if (url.startsWith("https://generativelanguage.googleapis.com/")) {
         calls.push("gemini");
@@ -134,6 +145,39 @@ Deno.test("route and model probe enforce authorization, independent quota and re
         summary = { ...summary, travelDurationInSeconds: 0 };
         equal((await post({ from, to })).status, 503);
         equal(calls.splice(0), ["auth", "tomtom-orbis-routing", "tomtom"]);
+      },
+    );
+    await t.step(
+      "detailed route binds the order ID and rejects missing geometry",
+      async () => {
+        summary = { ...summary, travelDurationInSeconds: 1500 };
+        const orderId = "6e10cb92-0537-40c7-a24f-c72649752c28";
+        const response = await post({ from, to, orderId });
+        equal(response.status, 200);
+        const route = await response.json();
+        equal([
+          route.orderId,
+          route.source,
+          route.roadData,
+          route.confidence,
+          route.geometry,
+        ], [
+          orderId,
+          "tomtom-orbis-routing",
+          "live_requested",
+          "provider_validated",
+          [from, to],
+        ]);
+        equal(Number.isFinite(Date.parse(route.receivedAt)), true);
+        equal(calls.splice(0), ["auth", "tomtom-orbis-routing", "tomtom"]);
+        geometryAvailable = false;
+        equal((await post({ from, to, orderId })).status, 503);
+        equal(calls.splice(0), ["auth", "tomtom-orbis-routing", "tomtom"]);
+        equal(
+          (await post({ from, to, orderId: "driver/order/abc" })).status,
+          400,
+        );
+        equal(calls.splice(0), ["auth"]);
       },
     );
     await t.step(

@@ -1,9 +1,35 @@
+import type { Provider } from "./dispatcher.ts";
+
 export type Point = { lat: number; lon: number };
 
 export type RouteMetrics = {
   distanceMeters: number;
   durationSeconds: number;
   trafficDelaySeconds: number;
+};
+
+export type RouteProviderId =
+  | "tomtom-orbis-routing"
+  | "graphhopper"
+  | "valhalla"
+  | "osrm";
+
+export type RoadData = "live_requested" | "historical" | "static";
+
+export type RouteRequest = { orderId: string; from: Point; to: Point };
+
+export type RouteResult = RouteMetrics & {
+  orderId: string;
+  source: RouteProviderId;
+  geometry: Point[];
+  roadData: RoadData;
+  receivedAt: string;
+  confidence: "provider_validated";
+};
+
+export type RouteProvider = Omit<Provider<RouteResult>, "run" | "id"> & {
+  id: RouteProviderId;
+  route: (request: RouteRequest, signal: AbortSignal) => Promise<RouteResult>;
 };
 
 export function almatyPoint(value: unknown): value is Point {
@@ -21,8 +47,22 @@ export async function tomTomRoute(
   signal: AbortSignal,
   request = fetch,
 ): Promise<RouteMetrics> {
-  if (!almatyPoint(from) || !almatyPoint(to) ||
-    (from.lat === to.lat && from.lon === to.lon)) {
+  const route = await fetchTomTom(key, from, to, signal, false, request);
+  return route.metrics;
+}
+
+async function fetchTomTom(
+  key: string,
+  from: Point,
+  to: Point,
+  signal: AbortSignal,
+  includeGeometry: boolean,
+  request = fetch,
+): Promise<{ metrics: RouteMetrics; geometry: Point[] }> {
+  if (
+    !almatyPoint(from) || !almatyPoint(to) ||
+    (from.lat === to.lat && from.lon === to.lon)
+  ) {
     throw new Error("INVALID_ROUTE_POINTS");
   }
   signal.throwIfAborted();
@@ -36,7 +76,9 @@ export async function tomTomRoute(
         "Content-Type": "application/json",
         "TomTom-Api-Version": "3",
         "TomTom-Api-Key": key,
-        "Attributes": "routes.summary",
+        "Attributes": includeGeometry
+          ? "routes.summary,routes.legs.path"
+          : "routes.summary",
       },
       body: JSON.stringify({
         routePlanningLocations: {
@@ -65,7 +107,64 @@ export async function tomTomRoute(
     trafficDelaySeconds: summary?.trafficDelayDurationInSeconds,
   };
   if (!validMetrics(result)) throw new Error("INVALID_ROUTE");
-  return result;
+  const geometry = includeGeometry ? tomTomGeometry(routes[0]?.legs) : [];
+  return { metrics: result, geometry };
+}
+
+function tomTomGeometry(legs: unknown): Point[] {
+  // Exactly two endpoints and no waypoints produce one leg.
+  if (!Array.isArray(legs) || legs.length !== 1) {
+    throw new Error("INVALID_GEOMETRY");
+  }
+  const path = legs[0]?.path;
+  const coordinates: unknown = path?.coordinates;
+  if (
+    path?.type !== "LineString" || !Array.isArray(coordinates) ||
+    coordinates.length < 2 || coordinates.length > 20_000
+  ) throw new Error("INVALID_GEOMETRY");
+  return coordinates.map((pair: unknown): Point => {
+    if (!Array.isArray(pair) || pair.length !== 2) {
+      throw new Error("INVALID_GEOMETRY");
+    }
+    const [lon, lat] = pair;
+    if (
+      typeof lat !== "number" || typeof lon !== "number" ||
+      !(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180)
+    ) throw new Error("INVALID_GEOMETRY");
+    return { lat, lon };
+  });
+}
+
+export function tomTomProvider(
+  key: string,
+  gate: Pick<
+    RouteProvider,
+    "freeTierVerified" | "billingDisabled" | "privacyVerified" | "reserve"
+  >,
+): RouteProvider {
+  return {
+    ...gate,
+    id: "tomtom-orbis-routing",
+    validate: (value) => validMetrics(value) && value.geometry.length >= 2,
+    route: async (request, signal) => {
+      const result = await fetchTomTom(
+        key,
+        request.from,
+        request.to,
+        signal,
+        true,
+      );
+      return {
+        ...result.metrics,
+        orderId: request.orderId,
+        source: "tomtom-orbis-routing",
+        geometry: result.geometry,
+        roadData: "live_requested",
+        receivedAt: new Date().toISOString(),
+        confidence: "provider_validated",
+      };
+    },
+  };
 }
 
 export function validMetrics(route: RouteMetrics): boolean {

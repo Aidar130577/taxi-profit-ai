@@ -1,6 +1,11 @@
 import { dispatch } from "./dispatcher.ts";
 import { isProbeModel, probeGemini } from "./gemini.ts";
-import { almatyPoint, tomTomRoute, validMetrics } from "./route.ts";
+import {
+  almatyPoint,
+  tomTomProvider,
+  tomTomRoute,
+  validMetrics,
+} from "./route.ts";
 
 const routeProvider = "tomtom-orbis-routing";
 const json = (status: number, payload: unknown) =>
@@ -123,39 +128,63 @@ export async function handle(request: Request): Promise<Response> {
         () => reserve(model, signal),
       );
       signal.throwIfAborted();
-      if (performance.now() - start >= 2500) return json(504, { code: "DEADLINE" });
+      if (performance.now() - start >= 2500) {
+        return json(504, { code: "DEADLINE" });
+      }
       return json(result.valid ? 200 : 503, result);
     }
 
-    const { from, to } = body;
+    const { from, to, orderId } = body;
+    const detailed = typeof orderId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+        .test(orderId);
     if (
-      Object.keys(body).length !== 2 || !almatyPoint(from) ||
+      Object.keys(body).length !== (detailed ? 3 : 2) ||
+      ("orderId" in body && !detailed) || !almatyPoint(from) ||
       !almatyPoint(to) ||
       (from.lat === to.lat && from.lon === to.lon)
     ) return json(400, { code: "INVALID_ENDPOINTS" });
     const key = Deno.env.get("TOMTOM_API_KEY");
-    const result = await dispatch(
-      [{
-        id: routeProvider,
-        freeTierVerified: Boolean(key) &&
-          Deno.env.get("TOMTOM_FREEMIUM_VERIFIED") === "true",
-        billingDisabled:
-          Deno.env.get("TOMTOM_BILLING_DISABLED_VERIFIED") === "true",
-        privacyVerified: Deno.env.get("TOMTOM_PRIVACY_VERIFIED") === "true",
-        reserve: (quotaSignal) => reserve(routeProvider, quotaSignal),
-        run: (providerSignal) =>
-          tomTomRoute(key ?? "", from, to, providerSignal),
-        validate: validMetrics,
-      }],
-      start + 2500,
-      signal,
-    );
+    const gate = {
+      freeTierVerified: Boolean(key) &&
+        Deno.env.get("TOMTOM_FREEMIUM_VERIFIED") === "true",
+      billingDisabled:
+        Deno.env.get("TOMTOM_BILLING_DISABLED_VERIFIED") === "true",
+      privacyVerified: Deno.env.get("TOMTOM_PRIVACY_VERIFIED") === "true",
+      reserve: (quotaSignal: AbortSignal) =>
+        reserve(routeProvider, quotaSignal),
+    };
+    const deadline = start + 2500;
+    const provider = tomTomProvider(key ?? "", gate);
+    const result = detailed
+      ? await dispatch(
+        [{
+          ...provider,
+          run: (providerSignal) =>
+            provider.route({ from, to, orderId }, providerSignal),
+        }],
+        deadline,
+        signal,
+      )
+      : await dispatch(
+        [{
+          ...gate,
+          id: routeProvider,
+          run: (providerSignal) =>
+            tomTomRoute(key ?? "", from, to, providerSignal),
+          validate: validMetrics,
+        }],
+        deadline,
+        signal,
+      );
     if (!result.ok) {
       return json(signal.aborted ? 504 : 503, { code: result.code });
     }
     // Never return a successful route after the shared deadline.
     signal.throwIfAborted();
-    if (performance.now() - start >= 2500) return json(504, { code: "DEADLINE" });
+    if (performance.now() - start >= 2500) {
+      return json(504, { code: "DEADLINE" });
+    }
     return json(200, {
       ...result.value,
       provider: result.provider,
