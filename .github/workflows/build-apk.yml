@@ -2,6 +2,10 @@ name: Build Taxi Profit AI Android APK
 on:
   workflow_dispatch:
     inputs:
+      use_control_catalog:
+        description: 'Reuse the verified address catalog from control APK 186 on the v56 branch'
+        type: boolean
+        default: false
       publish_test_apk_from_run:
         description: 'Optional build run ID to publish as a direct test APK download'
         type: string
@@ -215,7 +219,27 @@ jobs:
           java -cp /tmp/offer-demand.jar kz.taxiprofitai.RouteQualityCheckKt
           kotlinc app/src/main/java/kz/taxiprofitai/TomTomMetrics.kt core-tests/TomTomMetricsCheck.kt -include-runtime -d /tmp/tomtom-metrics.jar
           java -jar /tmp/tomtom-metrics.jar
+      - name: Reuse verified control address catalog
+        if: ${{ github.ref == 'refs/heads/fix/v56-super-core' && inputs.use_control_catalog }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          control="$RUNNER_TEMP/taxi-control-186.apk"
+          curl --fail --location --retry 2 --max-time 90 \
+            https://github.com/Aidar130577/taxi-profit-ai/releases/download/v56-test-build-186/ZnayTsenu-v56-test-build-186.apk -o "$control"
+          echo "7df7cee0461785c92f660455deccfd00cd51b8b34bd788d6142079529bcc9716  $control" | sha256sum -c -
+          destination=android-project/app/src/main
+          unzip -o "$control" assets/almaty-osm.sqlite assets/overture-attribution.html assets/CDLA-Permissive-2.0.html assets/Apache-2.0.txt -d "$destination"
+          python3 - "$destination/assets/almaty-osm.sqlite" <<'PYTHON'
+          import sqlite3
+          import sys
+          with sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True) as db:
+              assert db.execute("pragma integrity_check").fetchone() == ("ok",)
+              for table in ("places", "smart_candidates"):
+                  assert db.execute(f"select exists(select 1 from {table})").fetchone() == (1,)
+          PYTHON
       - name: Build offline Almaty address index
+        if: ${{ github.ref != 'refs/heads/fix/v56-super-core' || !inputs.use_control_catalog }}
         run: |
           python3 -m pip install --target "$RUNNER_TEMP/osm-python" 'osmium==4.3.2'
           curl --fail --location --retry 3 --retry-all-errors --max-time 240 \
@@ -223,6 +247,7 @@ jobs:
           PYTHONPATH="$RUNNER_TEMP/osm-python" python3 patches/build_almaty_index.py \
             "$RUNNER_TEMP/kazakhstan.osm.pbf" android-project/app/src/main/assets/almaty-osm.sqlite
       - name: Download and validate additional Almaty catalogs
+        if: ${{ github.ref != 'refs/heads/fix/v56-super-core' || !inputs.use_control_catalog }}
         shell: bash
         run: |
           set -euo pipefail
@@ -253,6 +278,7 @@ jobs:
           PYTHONPATH="$RUNNER_TEMP/osm-python" python3 patches/build_smart_index_v55.py android-project/app/src/main/assets/almaty-osm.sqlite | tee catalog-report/smart-index.log
           cp android-project/app/src/main/assets/almaty-osm.sqlite catalog-report/almaty-osm-enriched.sqlite
       - uses: actions/upload-artifact@v4
+        if: ${{ github.ref != 'refs/heads/fix/v56-super-core' || !inputs.use_control_catalog }}
         with:
           name: Almaty-expanded-catalogs-v55
           path: catalog-report/
