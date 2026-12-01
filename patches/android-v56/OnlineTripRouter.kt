@@ -30,7 +30,7 @@ internal object OnlineTripRouter {
     }
     private val ui = Handler(Looper.getMainLooper())
     private data class Session(val token: String, val expiresAt: Long)
-    private var session: Session? = null
+    @Volatile private var session: Session? = null
     private var loginGeneration = 0
     val authorized: Boolean get() = session?.let { SystemClock.elapsedRealtime() < it.expiresAt } == true
 
@@ -111,7 +111,9 @@ internal object OnlineTripRouter {
             require(body.getString("provider") == "tomtom-orbis-routing" && body.getString("trafficMode") == "live_requested")
             val meters = body.getDouble("distanceMeters")
             val seconds = body.getDouble("durationSeconds")
+            val delay = body.getDouble("trafficDelaySeconds")
             require(meters in 1.0..200_000.0 && seconds in 1.0..28_800.0 && meters / seconds <= 55)
+            require(delay in 0.0..seconds)
             OfflineRoute(meters / 1000, seconds / 60, source = SOURCE)
         }) { result ->
             if (session?.token == token && authorized) done(result)
@@ -138,7 +140,10 @@ internal object OnlineTripRouter {
                         parse(JSONObject(requireNotNull(it.body).string()))
                     }
                 }
-                ui.post { done(result) }
+                ui.post {
+                    if (call.isCanceled()) done(Result.failure(IOException("Запрос отменён")))
+                    else done(result)
+                }
             }
         })
         return call
