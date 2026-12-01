@@ -34,7 +34,7 @@ export async function dispatch<T>(providers:readonly Provider<T>[], deadline:num
       if(!await bounded(()=>p.reserve(controller.signal),controller.signal)) continue;
       if(controller.signal.aborted || parent?.aborted || performance.now()>=deadline) continue;
       const value=await bounded(()=>p.run(controller.signal),controller.signal);
-      if(!controller.signal.aborted && performance.now()<deadline && p.validate(value))
+      if(!controller.signal.aborted && !parent?.aborted && performance.now()<deadline && p.validate(value) && !controller.signal.aborted && !parent?.aborted && performance.now()<deadline)
         return {ok:true,provider:p.id,value,elapsedMs:performance.now()-start};
     } catch { /* fail closed; never log payloads or credentials */ }
     finally { clearTimeout(timer); controller.abort(); parent?.removeEventListener("abort",abort); }
