@@ -108,6 +108,20 @@ async function fetchTomTom(
   };
   if (!validMetrics(result)) throw new Error("INVALID_ROUTE");
   const geometry = includeGeometry ? tomTomGeometry(routes[0]?.legs) : [];
+  if (includeGeometry) {
+    // Reject a route whose geometry does not connect the requested endpoints.
+    const distance = (a: Point, b: Point) => {
+      const rad = Math.PI / 180;
+      const h = Math.sin((a.lat - b.lat) * rad / 2) ** 2 +
+        Math.cos(a.lat * rad) * Math.cos(b.lat * rad) *
+        Math.sin((a.lon - b.lon) * rad / 2) ** 2;
+      return 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, h)));
+    };
+    if (distance(from, geometry[0]) > 500 ||
+        distance(to, geometry[geometry.length - 1]) > 500) {
+      throw new Error("ROUTE_ENDPOINT_MISMATCH");
+    }
+  }
   return { metrics: result, geometry };
 }
 
