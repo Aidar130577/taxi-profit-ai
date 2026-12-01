@@ -21,6 +21,11 @@ export async function tomTomRoute(
   signal: AbortSignal,
   request = fetch,
 ): Promise<RouteMetrics> {
+  if (!almatyPoint(from) || !almatyPoint(to) ||
+    (from.lat === to.lat && from.lon === to.lon)) {
+    throw new Error("INVALID_ROUTE_POINTS");
+  }
+  signal.throwIfAborted();
   const response = await request(
     "https://api.tomtom.com/maps/orbis/routing/routes/calculate",
     {
@@ -48,6 +53,7 @@ export async function tomTomRoute(
     throw new Error("ROUTE_PROVIDER_UNAVAILABLE");
   }
   const data = await response.json();
+  signal.throwIfAborted();
   const routes = data?.routes;
   if (!Array.isArray(routes) || routes.length !== 1) {
     throw new Error("INVALID_ROUTE");
