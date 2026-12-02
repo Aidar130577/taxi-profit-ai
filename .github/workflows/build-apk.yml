@@ -17,7 +17,7 @@ on:
   pull_request:
     branches: [main, fix/v43-stability, fix/v44-hyperos-recovery, fix/v45-route-diagnostics, fix/v47-road-only, fix/v50-exact-geocode]
   push:
-    branches: [main, fix/v43-stability, fix/v44-hyperos-recovery, fix/v45-route-diagnostics, test/v46-road-apk, fix/v47-road-only, fix/v50-exact-geocode, fix/v52-hybrid-geocode]
+    branches: [main, fix/v43-stability, fix/v44-hyperos-recovery, fix/v45-route-diagnostics, test/v46-road-apk, fix/v47-road-only, fix/v50-exact-geocode, fix/v52-hybrid-geocode, fix/v56-super-core]
     paths:
       - 'Taxi_Profit_AI_v0.17_source.zip'
       - '.github/workflows/build-apk.yml'
