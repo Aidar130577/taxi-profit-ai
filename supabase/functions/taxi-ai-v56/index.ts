@@ -12,8 +12,9 @@ const json = (status: number, payload: unknown) =>
   Response.json(payload, { status, headers: { "Cache-Control": "no-store" } });
 
 async function smallJson(
-  request: Request,
+  request: Pick<Request, "body">,
   signal: AbortSignal,
+  maxBytes = 1024,
 ): Promise<Record<string, unknown>> {
   const reader = request.body?.getReader();
   if (!reader) throw new Error("EMPTY_BODY");
@@ -29,7 +30,7 @@ async function smallJson(
       signal.throwIfAborted();
       if (done) break;
       length += value.length;
-      if (length > 1024) throw new Error("BODY_TOO_LARGE");
+      if (length > maxBytes) throw new Error("BODY_TOO_LARGE");
       text += decoder.decode(value, { stream: true });
     }
     const body: unknown = JSON.parse(text + decoder.decode());
@@ -76,11 +77,12 @@ export async function handle(request: Request): Promise<Response> {
         code: authRejected ? "AUTH_REQUIRED" : "SERVICE_UNAVAILABLE",
       });
     }
-    const user = await auth.json();
+    const user = await smallJson(auth, signal, 65536);
+    const metadata = user.app_metadata as Record<string, unknown> | undefined;
     signal.throwIfAborted();
     if (
       typeof user?.id !== "string" || user.is_anonymous !== false ||
-      user.app_metadata?.taxi_v56 !== true
+      metadata?.taxi_v56 !== true
     ) return json(403, { code: "ROUTE_ACCESS_DENIED" });
 
     let body: Record<string, unknown>;
@@ -121,7 +123,7 @@ export async function handle(request: Request): Promise<Response> {
       body.operation === "probe" && Object.keys(body).length === 2 &&
       isProbeModel(body.model)
     ) {
-      if (user.app_metadata.taxi_v56_operator !== true) {
+      if (metadata?.taxi_v56_operator !== true) {
         return json(403, { code: "PROBE_ACCESS_DENIED" });
       }
       const model = body.model;
