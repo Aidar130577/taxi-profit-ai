@@ -112,7 +112,30 @@ export async function handle(request: Request): Promise<Response> {
         await response.body?.cancel();
         return false;
       }
-      const allowed = await response.json() === true;
+      // The quota RPC must return exactly a small JSON boolean; reject malformed or oversized replies.
+      const reader = response.body?.getReader();
+      if (!reader) return false;
+      const cancel = () => void reader.cancel().catch(() => {});
+      quotaSignal.addEventListener("abort", cancel, { once: true });
+      let raw = "";
+      let bytes = 0;
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      try {
+        quotaSignal.throwIfAborted();
+        while (true) {
+          const { done, value } = await reader.read();
+          quotaSignal.throwIfAborted();
+          if (done) break;
+          bytes += value.length;
+          if (bytes > 32) return false;
+          raw += decoder.decode(value, { stream: true });
+        }
+        raw += decoder.decode();
+      } finally {
+        quotaSignal.removeEventListener("abort", cancel);
+        cancel();
+      }
+      const allowed = raw.trim() === "true";
       quotaSignal.throwIfAborted();
       signal.throwIfAborted();
       return allowed;
