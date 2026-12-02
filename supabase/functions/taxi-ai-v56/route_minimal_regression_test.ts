@@ -23,3 +23,19 @@ Deno.test("cancelled request never calls provider", async () => {
   try { await tomTomRoute("synthetic",from,to,controller.signal,async () => {called=true; return new Response();}); } catch {rejected=true;}
   if(called || !rejected) throw new Error("cancelled request escaped");
 });
+
+Deno.test("minimal route rejects impossible short distance despite matching endpoints", async () => {
+  const fetcher: typeof fetch = async () => {
+    const response = await mock()("https://example.invalid");
+    const body = await response.json();
+    body.routes[0].summary.lengthInMeters = 100;
+    return new Response(JSON.stringify(body));
+  };
+  try {
+    await tomTomRoute("synthetic", from, to, new AbortController().signal, fetcher);
+  } catch (error) {
+    if (error instanceof Error && error.message === "INVALID_ROUTE_DISTANCE") return;
+    throw error;
+  }
+  throw new Error("impossible distance accepted");
+});
