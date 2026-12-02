@@ -147,6 +147,11 @@ export async function handle(request: Request): Promise<Response> {
       !almatyPoint(to) ||
       (from.lat === to.lat && from.lon === to.lon)
     ) return json(400, { code: "INVALID_ENDPOINTS" });
+    // Requesting live traffic is not evidence of regional live coverage.
+    // Fail closed until coverage has been verified for this deployment.
+    if (Deno.env.get("TOMTOM_ALMATY_LIVE_COVERAGE_VERIFIED") !== "true") {
+      return json(503, { code: "LIVE_TRAFFIC_UNVERIFIED" });
+    }
     const key = Deno.env.get("TOMTOM_API_KEY");
     const gate = {
       freeTierVerified: Boolean(key) &&
