@@ -118,6 +118,11 @@ async function fetchTomTom(
         Math.sin((a.lon - b.lon) * rad / 2) ** 2;
       return 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, h)));
     };
+    // A road route cannot be materially shorter than the straight-line distance.
+    // Allow endpoint snapping tolerance (500 m at each end).
+    if (result.distanceMeters + 1000 < distance(from, to)) {
+      throw new Error("INVALID_ROUTE_DISTANCE");
+    }
     if (distance(from, geometry[0]) > 500 ||
         distance(to, geometry[geometry.length - 1]) > 500) {
       throw new Error("ROUTE_ENDPOINT_MISMATCH");
