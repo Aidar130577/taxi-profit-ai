@@ -95,7 +95,30 @@ async function fetchTomTom(
     await response.body?.cancel();
     throw new Error("ROUTE_PROVIDER_UNAVAILABLE");
   }
-  const data = await response.json();
+  // Bound untrusted upstream payloads before JSON parsing.
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("EMPTY_ROUTE_RESPONSE");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let raw = "";
+  let bytes = 0;
+  const abort = () => void reader.cancel().catch(() => {});
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    signal.throwIfAborted();
+    while (true) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 2_000_000) throw new Error("ROUTE_RESPONSE_TOO_LARGE");
+      raw += decoder.decode(value, { stream: true });
+    }
+    raw += decoder.decode();
+  } finally {
+    signal.removeEventListener("abort", abort);
+    void reader.cancel().catch(() => {});
+  }
+  const data = JSON.parse(raw);
   signal.throwIfAborted();
   const routes = data?.routes;
   if (!Array.isArray(routes) || routes.length !== 1) {
