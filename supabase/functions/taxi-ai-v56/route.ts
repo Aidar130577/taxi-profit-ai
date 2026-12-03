@@ -143,7 +143,8 @@ async function fetchTomTom(
     };
     // A road route cannot be materially shorter than the straight-line distance.
     // Allow endpoint snapping tolerance (500 m at each end).
-    if (result.distanceMeters + 1000 < distance(from, to)) {
+    if (result.distanceMeters + 1000 < distance(from, to) ||
+        result.distanceMeters + 1000 < distance(geometry[0], geometry[geometry.length - 1])) {
       throw new Error("INVALID_ROUTE_DISTANCE");
     }
     if (distance(from, geometry[0]) > 500 ||
