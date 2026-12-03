@@ -116,6 +116,8 @@ edit("RadarAccessibilityService.kt",
                             runCatching { quoteFor(rate, it, newer.demand ?: Demand(DemandType.NONE)) }.getOrNull()
                         }
                         if (quote == null) {
+                            estimate = null
+                            onlineQuotePendingDraw = false
                             routeStatus = if (result.exceptionOrNull() is UncertainAddressException) "Уточните адрес"
                                 else "Нет маршрута TomTom"
                             Log.i("ZnayTsenuRoute", "Online offer unavailable in ${now - started}ms")
