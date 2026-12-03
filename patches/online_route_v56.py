@@ -27,10 +27,12 @@ edit("OfflineRoutePipeline.kt", "    private fun codeOf(e: Throwable?)", """    
                         callback: (Result<OfflineRoute>) -> Unit): () -> Unit {
         var delivered = false
         var call: okhttp3.Call? = null
+        var cancelGeocoding: () -> Unit = {}
         val timeout = Runnable {
             if (!delivered && !closed) {
                 delivered = true
                 call?.cancel()
+                cancelGeocoding()
                 callback(Result.failure(java.io.IOException("Онлайн-маршрут не успел")))
             }
         }
@@ -50,6 +52,7 @@ edit("OfflineRoutePipeline.kt", "    private fun codeOf(e: Throwable?)", """    
         val hint = pickupHint(pickupKm)
         val from = CompletableFuture.supplyAsync({ resolve(a, hint) }, geocodeWorker)
         val to = CompletableFuture.supplyAsync({ resolve(b) }, geocodeWorker)
+        cancelGeocoding = { from.cancel(false); to.cancel(false) }
         ui.postDelayed(timeout, (deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
         from.thenCombine(to) { start, end -> start to end }.whenComplete { points, error ->
             ui.post {
