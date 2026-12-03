@@ -53,6 +53,7 @@ edit("OfflineRoutePipeline.kt", "    private fun codeOf(e: Throwable?)", """    
                 if (delivered || closed) return@post
                 val remaining = deadline - android.os.SystemClock.elapsedRealtime()
                 when {
+                    remaining <= 0 -> complete(Result.failure(java.io.IOException("Онлайн-маршрут не успел")))
                     error != null -> complete(Result.failure(error.cause ?: error))
                     points == null || !points.first.exact || !points.second.exact ->
                         complete(Result.failure(UncertainAddressException()))
