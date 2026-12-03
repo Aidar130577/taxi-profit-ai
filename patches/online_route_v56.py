@@ -108,7 +108,7 @@ edit("RadarAccessibilityService.kt",
                     val deadline = started + 2_800L
                     val pipeline = routePipeline ?: OfflineRoutePipeline(this).also { routePipeline = it }
                     cancelOnline = pipeline.calculateOnline(newer.pickup, newer.destination, newer.pickupKm, deadline) { result ->
-                        if (!running || routeGeneration != generation) return@calculateOnline
+                        if (!running || routeGeneration != generation || routeKey != calculationKey) return@calculateOnline
                         cancelOnline = null
                         val now = android.os.SystemClock.elapsedRealtime()
                         val route = result.getOrNull()?.takeIf { now < deadline && RouteQuality.valid(it) }
