@@ -53,6 +53,8 @@ export async function handle(request: Request): Promise<Response> {
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(2500)]);
   if (request.method !== "POST") return json(405, { code: "POST_REQUIRED" });
   const authorization = request.headers.get("Authorization") ?? "";
+  // Bound untrusted credentials before regex and upstream authentication.
+  if (authorization.length > 8192) return json(401, { code: "AUTH_REQUIRED" });
   if (
     !/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(
       authorization,
