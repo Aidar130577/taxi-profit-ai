@@ -38,7 +38,10 @@ edit("OfflineRoutePipeline.kt", "    private fun codeOf(e: Throwable?)", """    
             if (delivered || closed) return
             delivered = true
             ui.removeCallbacks(timeout)
-            callback(result)
+            if (android.os.SystemClock.elapsedRealtime() >= deadline) {
+                call?.cancel()
+                callback(Result.failure(java.io.IOException("Онлайн-маршрут не успел")))
+            } else callback(result)
         }
         if (closed || deadline <= android.os.SystemClock.elapsedRealtime()) {
             complete(Result.failure(java.io.IOException("Онлайн-маршрут не успел")))
@@ -139,3 +142,4 @@ start = source.index(offline)
 finish = source.index(end, start)
 assert "pipeline.calculate(" in source[start:finish]
 service.write_text(source[:start] + "\n" + source[finish:])
+
