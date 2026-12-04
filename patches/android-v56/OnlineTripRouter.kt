@@ -71,7 +71,10 @@ internal object OnlineTripRouter {
                 val login = email.text.toString().trim()
                 val secret = password.text.toString()
                 password.text.clear()
-                if (login.isNotEmpty() && secret.isNotEmpty()) signIn(context, login, secret)
+                if (login.isNotEmpty() && secret.isNotEmpty()) {
+                    session = null
+                    signIn(context, login, secret)
+                }
             }
             .setNegativeButton("Отмена", null)
             .show()
