@@ -51,6 +51,10 @@ edit("OfflineRoutePipeline.kt", "    private fun codeOf(e: Throwable?)", """    
             return {}
         }
         val hint = pickupHint(pickupKm)
+        if (deadline <= android.os.SystemClock.elapsedRealtime()) {
+            complete(Result.failure(java.io.IOException("Онлайн-маршрут не успел")))
+            return {}
+        }
         val from = CompletableFuture.supplyAsync({ resolve(a, hint) }, geocodeWorker)
         val to = CompletableFuture.supplyAsync({ resolve(b) }, geocodeWorker)
         cancelGeocoding = { from.cancel(false); to.cancel(false) }
