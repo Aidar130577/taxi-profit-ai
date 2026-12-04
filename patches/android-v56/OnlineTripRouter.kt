@@ -127,6 +127,7 @@ internal object OnlineTripRouter {
 
     private fun <T> execute(request: Request, timeoutMs: Long, parse: (JSONObject) -> T,
                             done: (Result<T>) -> Unit): Call {
+        val startedAt = SystemClock.elapsedRealtime()
         val call = http.newCall(request)
         call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
         call.enqueue(object : Callback {
@@ -141,7 +142,8 @@ internal object OnlineTripRouter {
                     }
                 }
                 ui.post {
-                    if (call.isCanceled()) done(Result.failure(IOException("Запрос отменён")))
+                    if (SystemClock.elapsedRealtime() - startedAt >= timeoutMs) done(Result.failure(IOException("Истёк срок запроса")))
+                    else if (call.isCanceled()) done(Result.failure(IOException("Запрос отменён")))
                     else done(result)
                 }
             }
