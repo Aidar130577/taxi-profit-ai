@@ -20,7 +20,29 @@ export async function probeGemini(model:ProbeModel, signal:AbortSignal, reserve:
       body:JSON.stringify({contents:[{parts:[{text:"Return exactly OK"}]}],generationConfig:{temperature:0,maxOutputTokens:16}})
     });
     if(!response.ok) { await response.body?.cancel(); return result(response.status); }
-    const body=await response.json();
+    const reader=response.body?.getReader();
+    if(!reader) return result(502);
+    const cancel=()=>void reader.cancel().catch(()=>{});
+    signal.addEventListener("abort",cancel,{once:true});
+    let raw="", bytes=0;
+    const decoder=new TextDecoder("utf-8",{fatal:true});
+    try {
+      signal.throwIfAborted();
+      while(true){
+        const {done,value}=await reader.read();
+        signal.throwIfAborted();
+        if(done) break;
+        bytes+=value.byteLength;
+        if(bytes>65536) return result(502);
+        raw+=decoder.decode(value,{stream:true});
+      }
+      raw+=decoder.decode();
+    } finally {
+      signal.removeEventListener("abort",cancel);
+      cancel();
+    }
+    signal.throwIfAborted();
+    const body=JSON.parse(raw);
     const answer=body?.candidates?.[0]?.content?.parts?.map((p:{text?:string})=>p.text??"").join("").trim();
     return result(response.status,answer==="OK"&&!signal.aborted);
   } catch { return result(signal.aborted?408:502); }
