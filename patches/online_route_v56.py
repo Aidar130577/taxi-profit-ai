@@ -40,6 +40,7 @@ edit("OfflineRoutePipeline.kt", "    private fun codeOf(e: Throwable?)", """    
             if (delivered || closed) return
             delivered = true
             ui.removeCallbacks(timeout)
+            cancelGeocoding()
             if (android.os.SystemClock.elapsedRealtime() >= deadline) {
                 call?.cancel()
                 callback(Result.failure(java.io.IOException("Онлайн-маршрут не успел")))
