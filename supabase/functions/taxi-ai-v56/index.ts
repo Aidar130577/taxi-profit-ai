@@ -193,10 +193,10 @@ export async function handle(request: Request): Promise<Response> {
     if (!gate.freeTierVerified || !gate.billingDisabled || !gate.privacyVerified) {
       return json(503, { code: "MAP_PROVIDER_UNVERIFIED" });
     }
-    // Require a successful, privacy-preserving online AI capability check
+    // Require a successful, privacy-preserving online AI tool call
     // before dispatching the map tool. No order coordinates go to Gemini.
     const aiModel = "gemini-2.5-flash-lite";
-    const ai = await probeGemini(aiModel, signal, () => reserve(aiModel, signal));
+    const ai = await probeGemini(aiModel, signal, () => reserve(aiModel, signal), true);
     signal.throwIfAborted();
     if (!ai.valid) return json(503, { code: "ONLINE_AI_UNAVAILABLE" });
     const deadline = start + 2500;
