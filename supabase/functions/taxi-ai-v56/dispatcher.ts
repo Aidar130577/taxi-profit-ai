@@ -29,7 +29,7 @@ export async function dispatch<T>(providers:readonly Provider<T>[], deadline:num
     const abort=()=>controller.abort();
     parent?.addEventListener("abort",abort,{once:true});
     if(parent?.aborted) abort();
-    const timer=setTimeout(abort,Math.min(remaining,900));
+    const timer=setTimeout(abort,Math.min(remaining, providers.length === 1 ? remaining : 900));
     try {
       if(!await bounded(()=>p.reserve(controller.signal),controller.signal)) continue;
       if(controller.signal.aborted || parent?.aborted || performance.now()>=deadline) continue;
