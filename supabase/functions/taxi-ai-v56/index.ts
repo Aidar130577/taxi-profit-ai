@@ -189,6 +189,12 @@ export async function handle(request: Request): Promise<Response> {
       reserve: (quotaSignal: AbortSignal) =>
         reserve(routeProvider, quotaSignal),
     };
+    // Require a successful, privacy-preserving online AI capability check
+    // before dispatching the map tool. No order coordinates go to Gemini.
+    const aiModel = "gemini-2.5-flash-lite";
+    const ai = await probeGemini(aiModel, signal, () => reserve(aiModel, signal));
+    signal.throwIfAborted();
+    if (!ai.valid) return json(503, { code: "ONLINE_AI_UNAVAILABLE" });
     const deadline = start + 2500;
     const provider = tomTomProvider(key ?? "", gate);
     const result = detailed
