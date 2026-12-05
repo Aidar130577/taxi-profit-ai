@@ -189,6 +189,10 @@ export async function handle(request: Request): Promise<Response> {
       reserve: (quotaSignal: AbortSignal) =>
         reserve(routeProvider, quotaSignal),
     };
+    // Reject an unavailable map before consuming any AI quota.
+    if (!gate.freeTierVerified || !gate.billingDisabled || !gate.privacyVerified) {
+      return json(503, { code: "MAP_PROVIDER_UNVERIFIED" });
+    }
     // Require a successful, privacy-preserving online AI capability check
     // before dispatching the map tool. No order coordinates go to Gemini.
     const aiModel = "gemini-2.5-flash-lite";
