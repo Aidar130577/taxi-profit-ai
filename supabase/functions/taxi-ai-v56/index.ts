@@ -203,6 +203,10 @@ export async function handle(request: Request): Promise<Response> {
     signal.throwIfAborted();
     if (!ai.valid) return json(503, { code: "ONLINE_AI_UNAVAILABLE" });
     const deadline = start + 2500;
+    // Do not dispatch a map request if the AI gate exhausted the shared budget.
+    if (performance.now() >= deadline) {
+      return json(504, { code: "DEADLINE" });
+    }
     const provider = tomTomProvider(key ?? "", gate);
     const result = detailed
       ? await dispatch(
