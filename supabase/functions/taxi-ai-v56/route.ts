@@ -92,7 +92,8 @@ async function fetchTomTom(
     },
   );
   if (!response.ok) {
-    await response.body?.cancel();
+    // Do not let upstream error-body cancellation consume the route deadline.
+    void response.body?.cancel().catch(() => {});
     throw new Error("ROUTE_PROVIDER_UNAVAILABLE");
   }
   // Bound untrusted upstream payloads before JSON parsing.
