@@ -149,6 +149,17 @@ async function fetchTomTom(
         distance(to, geometry[geometry.length - 1]) > 500) {
       throw new Error("ROUTE_ENDPOINT_MISMATCH");
     }
+    // Validate the entire returned path, not just its endpoints.
+    let pathMeters = 0;
+    for (let i = 1; i < geometry.length; i++) {
+      signal.throwIfAborted();
+      pathMeters += distance(geometry[i - 1], geometry[i]);
+    }
+    // Allow rounding and provider geometry simplification, but reject a
+    // summary materially shorter than the path it claims to describe.
+    if (pathMeters > result.distanceMeters * 1.10 + 1000) {
+      throw new Error("INVALID_ROUTE_DISTANCE");
+    }
     // A road route cannot be materially shorter than the straight-line distance.
     // Allow endpoint snapping tolerance (500 m at each end).
     if (result.distanceMeters + 1000 < distance(from, to) ||
