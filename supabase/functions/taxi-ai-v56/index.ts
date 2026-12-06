@@ -230,7 +230,8 @@ export async function handle(request: Request): Promise<Response> {
         signal,
       );
     if (!result.ok) {
-      return json(signal.aborted ? 504 : 503, { code: result.code });
+      const expired = signal.aborted || performance.now() >= deadline;
+      return json(expired ? 504 : 503, { code: expired ? "DEADLINE" : result.code });
     }
     // Never return a successful route after the shared deadline.
     signal.throwIfAborted();
