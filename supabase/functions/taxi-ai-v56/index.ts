@@ -73,7 +73,7 @@ export async function handle(request: Request): Promise<Response> {
       signal,
     });
     if (!auth.ok) {
-      await auth.body?.cancel();
+      void auth.body?.cancel().catch(() => {});
       const authRejected = auth.status === 401 || auth.status === 403;
       return json(authRejected ? 401 : 503, {
         code: authRejected ? "AUTH_REQUIRED" : "SERVICE_UNAVAILABLE",
@@ -111,7 +111,7 @@ export async function handle(request: Request): Promise<Response> {
         body: JSON.stringify({ p_provider: provider }),
       });
       if (!response.ok) {
-        await response.body?.cancel();
+        void response.body?.cancel().catch(() => {});
         return false;
       }
       // The quota RPC must return exactly a small JSON boolean; reject malformed or oversized replies.
