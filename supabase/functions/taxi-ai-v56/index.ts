@@ -81,9 +81,12 @@ export async function handle(request: Request): Promise<Response> {
     }
     const user = await smallJson(auth, signal, 65536);
     const metadata = user.app_metadata as Record<string, unknown> | undefined;
+    // A successful auth response must identify a real UUID, not an arbitrary string.
+    const validUserId = typeof user.id === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id);
     signal.throwIfAborted();
     if (
-      typeof user?.id !== "string" || user.is_anonymous !== false ||
+      !validUserId || user.is_anonymous !== false ||
       metadata?.taxi_v56 !== true
     ) return json(403, { code: "ROUTE_ACCESS_DENIED" });
 
