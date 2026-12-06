@@ -119,6 +119,7 @@ async function fetchTomTom(
     signal.removeEventListener("abort", abort);
     void reader.cancel().catch(() => {});
   }
+  signal.throwIfAborted();
   const data = JSON.parse(raw);
   signal.throwIfAborted();
   const routes = data?.routes;
