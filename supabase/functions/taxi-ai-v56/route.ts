@@ -192,7 +192,9 @@ function tomTomGeometry(legs: unknown): Point[] {
       typeof lat !== "number" || typeof lon !== "number" ||
       !(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180)
     ) throw new Error("INVALID_GEOMETRY");
-    return { lat, lon };
+    const point = { lat, lon };
+    if (!almatyPoint(point)) throw new Error("ROUTE_OUTSIDE_SERVICE_AREA");
+    return point;
   });
 }
 
