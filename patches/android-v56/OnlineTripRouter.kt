@@ -108,6 +108,12 @@ internal object OnlineTripRouter {
             return null
         }
         fun point(value: BRouterConnector.Point) = JSONObject().put("lat", value.lat).put("lon", value.lon)
+        if (!from.lat.isFinite() || !from.lon.isFinite() || !to.lat.isFinite() || !to.lon.isFinite() ||
+            from.lat !in -90.0..90.0 || to.lat !in -90.0..90.0 ||
+            from.lon !in -180.0..180.0 || to.lon !in -180.0..180.0) {
+            done(Result.failure(IOException("Некорректные координаты маршрута")))
+            return null
+        }
         val data = JSONObject().put("from", point(from)).put("to", point(to))
         val request = baseRequest("/functions/v1/taxi-ai-v56", data).header("Authorization", "Bearer $token").build()
         return execute(request, timeoutMs, { body ->
