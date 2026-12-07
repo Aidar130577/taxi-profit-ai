@@ -112,6 +112,8 @@ internal object OnlineTripRouter {
         val request = baseRequest("/functions/v1/taxi-ai-v56", data).header("Authorization", "Bearer $token").build()
         return execute(request, timeoutMs, { body ->
             require(body.getString("provider") == "tomtom-orbis-routing" && body.getString("trafficMode") == "live_requested")
+            val elapsed = body.getLong("elapsedMs")
+            require(elapsed in 0L..2499L && elapsed < timeoutMs)
             val meters = body.getDouble("distanceMeters")
             val seconds = body.getDouble("durationSeconds")
             val delay = body.getDouble("trafficDelaySeconds")
