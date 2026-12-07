@@ -137,7 +137,11 @@ internal object OnlineTripRouter {
         call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                ui.post { done(Result.failure(e)) }
+                ui.post {
+                    if (SystemClock.elapsedRealtime() - startedAt >= timeoutMs) done(Result.failure(IOException("Истёк срок запроса")))
+                    else if (call.isCanceled()) done(Result.failure(IOException("Запрос отменён")))
+                    else done(Result.failure(e))
+                }
             }
             override fun onResponse(call: Call, response: Response) {
                 val result = runCatching {
