@@ -201,6 +201,9 @@ export async function handle(request: Request): Promise<Response> {
     const aiModel = "gemini-2.5-flash-lite";
     const ai = await probeGemini(aiModel, signal, () => reserve(aiModel, signal), true);
     signal.throwIfAborted();
+    if (performance.now() - start >= 2500) {
+      return json(504, { code: "DEADLINE" });
+    }
     if (!ai.valid) return json(503, { code: "ONLINE_AI_UNAVAILABLE" });
     const deadline = start + 2500;
     // Do not dispatch a map request if the AI gate exhausted the shared budget.
