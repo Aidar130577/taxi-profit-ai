@@ -200,6 +200,9 @@ export async function handle(request: Request): Promise<Response> {
     if (!gate.freeTierVerified || !gate.billingDisabled || !gate.privacyVerified) {
       return json(503, { code: "MAP_PROVIDER_UNVERIFIED" });
     }
+    // Until per-route provenance is implemented, avoid consuming either quota
+    // for an estimate the Android client must reject. Operator probes remain available.
+    if (!liveTrafficConfirmed) return json(503, { code: "LIVE_TRAFFIC_UNVERIFIED" });
     // Require a successful, privacy-preserving online AI tool call
     // before dispatching the map tool. No order coordinates go to Gemini.
     const aiModel = "gemini-2.5-flash-lite";
