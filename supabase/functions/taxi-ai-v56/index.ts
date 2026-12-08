@@ -183,6 +183,10 @@ export async function handle(request: Request): Promise<Response> {
       return json(503, { code: "LIVE_TRAFFIC_UNVERIFIED" });
     }
     const key = Deno.env.get("TOMTOM_API_KEY");
+    // A regional coverage flag is not per-route evidence. Until the provider
+    // supplies verifiable live-data provenance, the Android contract must
+    // explicitly reject the estimate rather than infer confirmation.
+    const liveTrafficConfirmed = false;
     const gate = {
       freeTierVerified: Boolean(key) &&
         Deno.env.get("TOMTOM_FREEMIUM_VERIFIED") === "true",
@@ -245,6 +249,7 @@ export async function handle(request: Request): Promise<Response> {
       ...result.value,
       provider: result.provider,
       trafficMode: "live_requested",
+      liveTrafficConfirmed,
       elapsedMs: Math.round(performance.now() - start),
     });
   } catch {
