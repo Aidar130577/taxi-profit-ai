@@ -75,6 +75,15 @@ export async function handle(request: Request): Promise<Response> {
   }
 
   try {
+    // Parse the bounded body before upstream authentication to reject malformed requests locally.
+    let body: Record<string, unknown>;
+    try {
+      body = await smallJson(request, signal);
+    } catch {
+      return signal.aborted
+        ? json(504, { code: "DEADLINE" })
+        : json(400, { code: "INVALID_REQUEST" });
+    }
     const auth = await fetch(`${url}/auth/v1/user`, {
       headers: { apikey: publishableKey, Authorization: authorization },
       redirect: "error",
@@ -98,14 +107,6 @@ export async function handle(request: Request): Promise<Response> {
       metadata?.taxi_v56 !== true
     ) return json(403, { code: "ROUTE_ACCESS_DENIED" });
 
-    let body: Record<string, unknown>;
-    try {
-      body = await smallJson(request, signal);
-    } catch {
-      return signal.aborted
-        ? json(504, { code: "DEADLINE" })
-        : json(400, { code: "INVALID_REQUEST" });
-    }
     const reserve = async (
       provider: string,
       quotaSignal: AbortSignal,
