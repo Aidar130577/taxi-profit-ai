@@ -52,6 +52,14 @@ export async function handle(request: Request): Promise<Response> {
   const start = performance.now();
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(2500)]);
   if (request.method !== "POST") return json(405, { code: "POST_REQUIRED" });
+  // Reject unsupported media before authentication or quota consumption.
+  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return json(415, { code: "JSON_REQUIRED" });
+  }
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > 1024)) {
+    return json(413, { code: "BODY_TOO_LARGE" });
+  }
   const authorization = request.headers.get("Authorization") ?? "";
   // Bound untrusted credentials before regex and upstream authentication.
   if (authorization.length > 8192) return json(401, { code: "AUTH_REQUIRED" });
@@ -186,7 +194,7 @@ export async function handle(request: Request): Promise<Response> {
     // A regional coverage flag is not per-route evidence. Until the provider
     // supplies verifiable live-data provenance, the Android contract must
     // explicitly reject the estimate rather than infer confirmation.
-    const liveTrafficConfirmed = false;
+    const liveTrafficConfirmed = false; // No provider-attested live provenance yet.
     const gate = {
       freeTierVerified: Boolean(key) &&
         Deno.env.get("TOMTOM_FREEMIUM_VERIFIED") === "true",
