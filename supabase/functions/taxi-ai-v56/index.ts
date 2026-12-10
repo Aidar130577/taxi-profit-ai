@@ -84,6 +84,20 @@ export async function handle(request: Request): Promise<Response> {
         ? json(504, { code: "DEADLINE" })
         : json(400, { code: "INVALID_REQUEST" });
     }
+    // Reject invalid operation shapes locally, before consuming Auth capacity.
+    const probeRequest = body.operation === "probe" &&
+      Object.keys(body).length === 2 && isProbeModel(body.model);
+    const routeOrderId = body.orderId;
+    const validOrderId = typeof routeOrderId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(routeOrderId);
+    const routeFrom = body.from;
+    const routeTo = body.to;
+    if (!probeRequest && (
+      Object.keys(body).length !== (validOrderId ? 3 : 2) ||
+      ("orderId" in body && !validOrderId) ||
+      !almatyPoint(routeFrom) || !almatyPoint(routeTo) ||
+      (routeFrom.lat === routeTo.lat && routeFrom.lon === routeTo.lon)
+    )) return json(400, { code: "INVALID_ENDPOINTS" });
     const auth = await fetch(`${url}/auth/v1/user`, {
       headers: { apikey: publishableKey, Authorization: authorization },
       redirect: "error",
