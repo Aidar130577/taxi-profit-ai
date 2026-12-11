@@ -126,7 +126,14 @@ async function fetchTomTom(
   if (!Array.isArray(routes) || routes.length !== 1) {
     throw new Error("INVALID_ROUTE");
   }
+  // Reject malformed route objects before extracting provider metrics.
+  if (typeof routes[0] !== "object" || routes[0] === null || Array.isArray(routes[0])) {
+    throw new Error("INVALID_ROUTE");
+  }
   const summary = routes[0]?.summary;
+  if (typeof summary !== "object" || summary === null || Array.isArray(summary)) {
+    throw new Error("INVALID_ROUTE");
+  }
   const result: RouteMetrics = {
     distanceMeters: summary?.lengthInMeters,
     durationSeconds: summary?.travelDurationInSeconds,
